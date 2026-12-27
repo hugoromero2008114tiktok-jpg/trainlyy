@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8">
+<title>Trainly</title>
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0F0E"><meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap">
+<style>
+:root{color-scheme:dark;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:#0B0F0E;color:#F4F7F5;font:400 16px/1.5 Inter,system-ui,sans-serif}
+main{max-width:480px;margin:auto;padding:20px 16px 112px;animation:in .2s}
+@keyframes in{from{opacity:0}}
+h1,h2,h3{font-weight:700;margin:0 0 8px;line-height:1.2}h1{font-size:28px}h3{font-size:16px}
+.s{color:#8A9A94;font-size:14px}
+.c{background:#161D1B;border-radius:16px;padding:16px;margin:12px 0}
+button,select,input,.b{font:700 16px Inter,system-ui,sans-serif;width:100%;min-height:52px;border:0;border-radius:16px;padding:12px 16px;background:#161D1B;color:#F4F7F5;cursor:pointer;transition:.2s}
+input{font-weight:400;cursor:text}
+.p{background:#22C55E;color:#0B0F0E}button:disabled{opacity:.4}
+.b{display:flex;align-items:center;justify-content:center;margin:12px 0}
+label.t{display:block;margin:16px 0 8px;font-weight:700}
+.r{display:flex;gap:8px}.r button[aria-pressed=true]{background:#22C55E;color:#0B0F0E}
+img{width:100%;max-height:200px;object-fit:cover;border-radius:16px;display:block;margin:12px 0}
+.big{font-size:64px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums}
+.sp{width:56px;height:56px;margin:80px auto 24px;border:6px solid #161D1B;border-top-color:#22C55E;border-radius:50%;animation:g .9s linear infinite}
+@keyframes g{to{transform:rotate(1turn)}}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;gap:8px;padding:8px 8px calc(8px + env(safe-area-inset-bottom,0px));background:#161D1B}
+nav button[aria-current=page]{color:#22C55E}
+.h{text-align:left;margin:8px 0}
+</style><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="/config.js"></script>
+</head><body>
+<main id="m"></main>
+<nav id="n"></nav>
+<script>
+const $=id=>document.getElementById(id), m=$('m');
+const SP=['Gimnasio','Fútbol','Baloncesto','Correr','Calistenia'];
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}};
+const set=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch{}};
+let cfg=get('tr_cfg',{nombre:'',deporte:'Gimnasio'}), hist=[], user=null;
+let F={foto:null,mini:'',dep:cfg.deporte,min:15,dolor:''}, W=null, tab='Entrenar', screen='home', tick, run=0;
+const mm=s=>Math.floor(s/60)+':'+String(s%60).padStart(2,'0');
+const opts=v=>SP.map(s=>`<option${s==v?' selected':''}>${s}</option>`).join('');
+
+function show(html){clearInterval(tick);m.innerHTML=html;m.style.animation='none';m.offsetWidth;m.style.animation='';scrollTo(0,0)}
+function nav(){$('n').style.display=user?'flex':'none';$('n').innerHTML=['Entrenar','Historial','Perfil'].map(t=>`<button aria-current="${t==tab?'page':'false'}" onclick="go('${t}')">${t}</button>`).join('')}
+function go(t){tab=t;nav();if(t=='Historial')historial();else if(t=='Perfil')ajustes();else({home,load:loading,result}[screen]||home)()}
+
+function home(){if(!user)return pick();screen='home';show(`<h1>${cfg.nombre?'Vamos, '+esc(cfg.nombre):'Entrena donde estés'}</h1>
+<div class="s">Haz una foto y te propongo un entrenamiento sin material.</div>
+${F.mini?`<img src="${F.mini}" alt="Tu foto">`:''}
+<label class="b ${F.mini?'':'p'}">Hacer una foto<input type="file" accept="image/*" hidden onchange="photo(this.files[0])"></label>
+<label class="t" for="d">Deporte</label><select id="d" onchange="F.dep=this.value">${opts(F.dep)}</select>
+<label class="t">Tiempo disponible</label><div class="r">${[10,15,20,30].map(n=>`<button aria-pressed="${n==F.min}" onclick="F.min=${n};home()">${n} min</button>`).join('')}</div>
+<label class="t" for="x">¿Lesión o dolor? (opcional)</label><input id="x" value="${esc(F.dolor)}" oninput="F.dolor=this.value" placeholder="Déjalo vacío si estás bien">
+<p><button class="p" ${F.foto?'':'disabled'} onclick="generate()">Generar entrenamiento</button></p>`)}
+
+async function photo(f){if(!f)return;try{
+const i=await createImageBitmap(f), shrink=max=>{const k=Math.min(1,max/Math.max(i.width,i.height)),c=document.createElement('canvas');c.width=i.width*k;c.height=i.height*k;c.getContext('2d').drawImage(i,0,0,c.width,c.height);return c};
+F.mini=shrink(360).toDataURL('image/jpeg',.7);
+F.foto=await new Promise(r=>shrink(1200).toBlob(r,'image/jpeg',.85));
+if(!user)generate();else if(tab=='Entrenar')home()}catch{fail()}}
+
+let msg=0;
+function loading(){if(!user)return show('<div class="sp"></div><h3 style="text-align:center">Analizando tu lugar…</h3>');const M=['Mirando tu lugar…','Buscando ejercicios sin material…','Ajustando el tiempo…'];
+show(`<div class="sp"></div><h3 style="text-align:center" id="l" aria-live="polite">${M[msg%3]}</h3>`);
+tick=setInterval(()=>$('l').textContent=M[++msg%3],1100)}
+
+function message(text,btn,fn){screen='home';if(tab!='Entrenar')return;show(`<div class="c"><h3>${text}</h3></div><button class="p" id="a">${btn}</button>`);$('a').onclick=fn}
+const OFF='No hay conexión. Inténtalo de nuevo en un momento.';
+const fail=()=>message(navigator.onLine?'Algo salió mal. Revisa tu conexión e inténtalo otra vez.':OFF,'Intentar de nuevo',()=>F.foto?generate():home());
+
+async function generate(){const id=++run,f={...F};screen='load';msg=0;loading();
+try{
+const image=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.onerror=no;r.readAsDataURL(f.foto)});
+const [r]=await Promise.all([(async()=>{const res=await fetch('/api/generar',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image,deporte:f.dep,minutos:f.min,dolor:f.dolor,lugar:f.lugar,gasto:f.gasto})});if(!res.ok)throw 1;return res.json()})(),new Promise(ok=>setTimeout(ok,3000))]);
+if(id!=run)return;
+if(r.error=='lesion')return message('Si tienes una lesión o dolor, lo mejor es descansar y consultar a un médico antes de entrenar.','Volver',home);
+if(r.error=='no_lugar')return message('No pude ver bien el lugar. Prueba con otra foto más clara.','Probar otra foto',()=>{F.foto=null;F.mini='';home()});
+const E=r.ejercicios;
+if(!r.titulo||!Array.isArray(E)||E.length<3||E.length>5||!E.every(e=>e.nombre&&e.duracion_segundos>0&&e.descanso_segundos>=0))throw 1;
+const k=f.min*60/E.reduce((a,e)=>a+ +e.duracion_segundos+ +e.descanso_segundos,0);
+E.forEach(e=>{e.duracion_segundos=Math.round(e.duracion_segundos*k);e.descanso_segundos=Math.round(e.descanso_segundos*k)});
+W={...r,deporte:f.dep,minutos_totales:f.min,mini:f.mini,fecha:Date.now()};
+if(!user){set('tr_pend',W);return preview()}
+save(W);screen='result';if(tab=='Entrenar')result()
+}catch{if(id==run)fail()}}
+
+function result(){screen='result';show(`<h1>${esc(W.titulo)}</h1><div class="s">${esc(W.deporte)}</div>
+<img src="${esc(W.mini)}" alt="Foto del lugar"><div class="big">${+W.minutos_totales} min</div>
+${W.ejercicios.map((e,i)=>`<div class="c"><h3>${i+1}. ${esc(e.nombre)}</h3><div>${esc(e.descripcion||'')}</div><div class="s">Duración ${mm(e.duracion_segundos)} · Descanso ${mm(e.descanso_segundos)}</div></div>`).join('')}
+<p class="s">${esc(W.aviso||'Para si sientes dolor o mareo.')}</p>
+<button class="p" onclick="timer(0,false)">Empezar</button><p><button onclick="share()">Compartir</button></p><p class="s" id="st" aria-live="polite"></p>
+<button onclick="F.foto=null;F.mini='';F.dolor='';home()">Nuevo entrenamiento</button>`)}
+
+function timer(i,rest){const e=W.ejercicios[i];
+if(!e){show(`<div class="c"><h1>¡Lo has conseguido! 💪</h1>Entrenamiento terminado. Cada día cuenta.</div><button class="p" onclick="result()">Volver</button>`);return}
+let left=rest?e.descanso_segundos:e.duracion_segundos, end=Date.now()+left*1000, paused=false;
+const next=()=>rest||!e.descanso_segundos?timer(i+1,false):timer(i,true);
+show(`<div class="s">Ejercicio ${i+1} de ${W.ejercicios.length}</div><h1>${rest?'Descansa':esc(e.nombre)}</h1><div>${rest?'Respira y prepárate.':esc(e.descripcion||'')}</div>
+<div class="big c" id="k">${mm(left)}</div><button class="p" id="pa">Pausar</button><p><button id="sk">Saltar</button></p><button onclick="result()">Salir</button>`);
+tick=setInterval(()=>{if(paused)return;left=Math.max(0,Math.ceil((end-Date.now())/1000));$('k').textContent=mm(left);if(!left){navigator.vibrate?.(200);next()}},250);
+$('pa').onclick=()=>{paused=!paused;if(!paused)end=Date.now()+left*1000;$('pa').textContent=paused?'Seguir':'Pausar'};
+$('sk').onclick=next}
+
+async function share(){const st=$('st');st.textContent='Preparando imagen…';try{
+await document.fonts.ready;
+const c=document.createElement('canvas');c.width=1080;c.height=1920;const x=c.getContext('2d');
+x.fillStyle='#0B0F0E';x.fillRect(0,0,1080,1920);let y=170;
+const text=(t,size,color,bold,gap=16)=>{x.fillStyle=color;x.font=`${bold?700:400} ${size}px Inter,sans-serif`;let l='';for(const w of String(t).split(' ')){if(l&&x.measureText(l+' '+w).width>920){x.fillText(l,80,y);y+=size*1.25;l=w}else l=l?l+' '+w:w}x.fillText(l,80,y);y+=size*1.25+gap};
+text('TRAINLY',44,'#22C55E',true,50);text(W.titulo,72,'#F4F7F5',true);text(W.deporte,40,'#8A9A94');text(W.minutos_totales+' min',140,'#22C55E',true,40);
+W.ejercicios.forEach((e,i)=>{text(`${i+1}. ${e.nombre}`,46,'#F4F7F5',true,0);text(`${mm(e.duracion_segundos)} · descanso ${mm(e.descanso_segundos)}`,34,'#8A9A94',false,30)});
+text(W.aviso||'',30,'#8A9A94');
+const data=await new Promise(r=>c.toBlob(r,'image/png'));
+const file=new File([data],'trainly.png',{type:'image/png'});
+if(navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});else{const a=document.createElement('a');a.href=URL.createObjectURL(data);a.download='trainly.png';a.click()}
+st.textContent='Imagen lista.'
+}catch{st.textContent='No se guardó la imagen. Puedes intentarlo de nuevo.'}}
+
+function historial(){show(`<h1>Historial</h1>${hist.length?hist.map((h,i)=>`<button class="h" onclick="W=hist[${i}];screen='result';tab='Entrenar';nav();result()">${esc(h.titulo)}<div class="s">${esc(h.deporte)} · ${+h.minutos_totales} min · ${new Date(h.fecha).toLocaleDateString('es-ES')}</div></button>`).join(''):'<div class="c">Aún no hay entrenamientos. El primero está a una foto de distancia.</div>'}`)}
+
+function ajustes(){show(`<h1>Perfil</h1><label class="t" for="no">Tu nombre</label><input id="no" maxlength="30" value="${esc(cfg.nombre)}" oninput="cfg.nombre=this.value;set('tr_cfg',cfg)">
+<label class="t" for="de">Deporte preferido</label><select id="de" onchange="cfg.deporte=F.dep=this.value;set('tr_cfg',cfg)">${opts(cfg.deporte)}</select>
+<p><button id="del">Borrar historial</button></p>`);
+let sure=false;$('del').onclick=function(){if(!sure){sure=true;this.textContent='Pulsa otra vez para borrar todo';return}sb.from('entrenos').delete().eq('user_id',user.id).then(({error})=>{if(error){this.textContent=OFF;return}hist=[];if(screen=='result')screen='home';this.textContent='Historial borrado'})};
+m.insertAdjacentHTML('beforeend','<button onclick="logout()">Cerrar sesión</button>')}
+
+
+const C=window.CFG||{}, sb=C.url&&window.supabase?supabase.createClient(C.url,C.key):null;
+const Q=[['deporte','¿Qué deporte practicas?',['Fuerza','Running','Calistenia','Fútbol','Otro']],
+['min','¿Cuánto tiempo tienes hoy?',['10 min','20 min','30 min']],
+['lugar','¿Dónde estás?',['Gimnasio público','Parque','Casa','Campo de deporte']],
+['gasto','¿Cuánto quieres gastar?',['Nada','Menos de 3 € al mes']]];
+let wait;
+function welcome(){nav();show('<h1 style="margin-top:25vh;color:#fff">Tu deporte, tu presupuesto, tu plan</h1><p>Haz una foto y entrena ahora, sin gimnasio.</p><button class="p" onclick="ask(0)">Empezar</button>')}
+function ask(n){clearTimeout(wait);const [k,q,o]=Q[n];
+show(`${n?`<button style="width:auto;min-height:48px" onclick="ask(${n-1})">Atrás</button>`:''}<p class="s">Paso ${n+1} de 4</p><progress max="4" value="${n+1}" style="width:100%;accent-color:#22C55E"></progress><h1>${q}</h1>${o.map(v=>`<button class="h" style="min-height:56px">${v}</button>`).join('')}`);
+m.querySelectorAll('.h').forEach((b,i)=>b.onclick=()=>{clearTimeout(wait);if(k=='min')F.min=parseInt(o[i]);else if(k=='deporte')F.dep=o[i];else F[k]=o[i];b.classList.add('p');wait=setTimeout(()=>n<3?ask(n+1):pick(),300)})}
+function pick(){screen='home';const input=cam=>`<input type="file" accept="image/*" ${cam?'capture="environment"':''} hidden onchange="photo(this.files[0])">`;
+show(`<button style="width:auto" onclick="ask(3)">Atrás</button><h1>Haz una foto de tu máquina o de tu campo</h1><label class="b p">Elegir foto${input()}</label><label class="b">Usar la cámara${input(true)}</label>`)}
+function preview(){screen='home';const card=(e,i)=>`<div class="c"><h3>${i+1}. ${esc(e.nombre)}</h3><div class="s">Duración ${mm(e.duracion_segundos)}</div></div>`;
+show(`<h1>${esc(W.titulo)}</h1>${W.ejercicios.slice(0,2).map(card).join('')}<div aria-hidden="true" style="filter:blur(12px);user-select:none;pointer-events:none">${W.ejercicios.slice(2).map((e,i)=>card(e,i+2)).join('')}<p>${esc(W.aviso||'')}</p></div><button class="p" onclick="account(true)">Crea tu cuenta gratis para ver tu resultado completo</button>`)}
+function account(isNew){show(`<h1>${isNew?'Crea tu cuenta':'Inicia sesión'}</h1>
+<label class="t" for="em">Correo electrónico</label><input id="em" type="email" autocomplete="email"><div class="s" id="ee" role="alert"></div>
+<label class="t" for="pw">Contraseña (mínimo 8 caracteres)</label><input id="pw" type="password" autocomplete="${isNew?'new':'current'}-password"><div class="s" id="pe" role="alert"></div>
+<p><button class="p" id="ok">${isNew?'Registrarme':'Entrar'}</button></p>${C.google?'<p><button id="go">Continuar con Google</button></p>':''}
+<button id="sw">${isNew?'Ya tengo cuenta':'Crear una cuenta'}</button>${get('tr_pend',null)?'':'<p><button id="bk">Volver</button></p>'}`);
+$('sw').onclick=()=>account(!isNew);if($('bk'))$('bk').onclick=welcome;
+if($('go'))$('go').onclick=()=>navigator.onLine&&sb?sb.auth.signInWithOAuth({provider:'google',options:{redirectTo:location.origin}}):$('ee').textContent=OFF;
+$('ok').onclick=async()=>{const email=$('em').value.trim(),password=$('pw').value,ee=$('ee'),pe=$('pe');
+ee.textContent=/^\S+@\S+\.\S+$/.test(email)?'':'Escribe un correo válido.';pe.textContent=password.length>=8?'':'La contraseña debe tener al menos 8 caracteres.';
+if(ee.textContent||pe.textContent)return;if(!navigator.onLine){ee.textContent=OFF;return}if(!sb){ee.textContent='Las cuentas aún no están configuradas.';return}
+$('ok').disabled=true;
+const {data,error}=isNew?await sb.auth.signUp({email,password}):await sb.auth.signInWithPassword({email,password});
+if(data?.session)return enter(data.session);
+$('ok').disabled=false;const c=error?.code,t=error?.message||'';
+if(c=='user_already_exists'||/already registered/i.test(t))ee.textContent='Ya existe una cuenta con este correo. Inicia sesión.';
+else if(c=='weak_password')pe.textContent='Elige una contraseña más segura.';
+else if(c=='invalid_credentials'||/invalid login/i.test(t))pe.textContent='El correo o la contraseña no son correctos.';
+else if(/fetch/i.test(t))ee.textContent=OFF;
+else if(c=='email_not_confirmed'||!error)ee.textContent='Revisa tu correo para confirmar la cuenta y después inicia sesión.';
+else ee.textContent='No se pudo completar. Inténtalo de nuevo.'}}
+async function save(w){hist=[w,...hist].slice(0,30);const {error}=await sb.from('entrenos').insert({datos:w});
+if(error){set('tr_pend',w);if($('st'))$('st').textContent=OFF}else set('tr_pend',null)}
+async function enter(s){user=s.user;tab='Entrenar';screen='home';F.lugar=F.gasto=undefined;F.foto=null;F.mini='';F.dep=cfg.deporte;nav();
+const {data}=await sb.from('entrenos').select('datos').order('created_at',{ascending:false}).limit(30);hist=(data||[]).map(x=>x.datos);
+const p=get('tr_pend',null);if(p){W=p;screen='result';result();save(p)}else home()}
+async function logout(){await sb.auth.signOut({scope:'local'});user=null;hist=[];W=null;set('tr_pend',null);cfg={nombre:'',deporte:'Gimnasio'};set('tr_cfg',cfg);F={foto:null,mini:'',dep:cfg.deporte,min:15,dolor:''};tab='Entrenar';welcome()}
+(async()=>{const s=sb&&(await sb.auth.getSession()).data.session;s?enter(s):welcome()})();
+</script></body></html>
